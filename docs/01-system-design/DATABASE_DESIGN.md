@@ -2,8 +2,8 @@
 
 **Project:** MediCore SIMRS  
 **Document:** Database Design  
-**Version:** 0.1  
-**Status:** Draft — M1 Review  
+**Version:** 0.6  
+**Status:** Approved  
 **Database Engine:** MySQL  
 **Timezone:** Asia/Jakarta  
 **Currency:** IDR  
@@ -84,11 +84,11 @@ Database dikelompokkan berdasarkan kepemilikan modul.
 |---|---|
 | Identity & Access | users, roles, permissions, role_user, permission_role |
 | Patient Management | patients |
-| Registration & Appointment | appointments, registrations |
+| Registration & Appointment | appointments, registrations, clinics, doctors, doctor_schedules |
 | Queue Management | queues |
-| Clinical / Encounter | encounters, vital_signs, diagnoses, medical_notes |
+| Clinical / Encounter | encounters, vital_signs, nursing_notes, diagnoses, medical_procedures, medical_notes |
 | Prescription & Pharmacy | medications, prescriptions, prescription_items, inventory_stocks, stock_movements |
-| Billing & Payment | invoices, invoice_items, payments, refunds |
+| Billing & Payment | invoices, invoice_items, service_tariffs, payments, refunds |
 | Audit & Logging | audit_logs |
 | Integration | integration_logs |
 | Reporting & Dashboard | Menggunakan query contract dari modul pemilik data |
@@ -107,10 +107,19 @@ ERD berikut menggambarkan relasi utama antartabel. Detail atribut dan constraint
 
 ```mermaid
 erDiagram
+    USERS ||--o| DOCTORS : has_profile
+    DOCTORS ||--o{ DOCTOR_SCHEDULES : has
+    CLINICS ||--o{ DOCTOR_SCHEDULES : hosts
+    CLINICS ||--o{ APPOINTMENTS : receives
+    CLINICS ||--o{ REGISTRATIONS : receives
+    CLINICS ||--o{ QUEUES : groups
+    DOCTORS ||--o{ APPOINTMENTS : scheduled_for
+    DOCTORS ||--o{ REGISTRATIONS : assigned_to
+    DOCTORS ||--o{ ENCOUNTERS : examines
     USERS ||--o{ APPOINTMENTS : creates
     USERS ||--o{ REGISTRATIONS : processes
     USERS ||--o{ QUEUES : manages
-    USERS ||--o{ ENCOUNTERS : handles
+    USERS ||--o{ ENCOUNTERS : assigned_nurse
     USERS ||--o{ PRESCRIPTIONS : creates
     USERS ||--o{ PAYMENTS : processes
 
@@ -128,7 +137,9 @@ erDiagram
     REGISTRATIONS ||--o| ENCOUNTERS : creates
 
     ENCOUNTERS ||--o{ VITAL_SIGNS : records
+    ENCOUNTERS ||--o{ NURSING_NOTES : documents_nursing
     ENCOUNTERS ||--o{ DIAGNOSES : contains
+    ENCOUNTERS ||--o{ MEDICAL_PROCEDURES : includes
     ENCOUNTERS ||--o| MEDICAL_NOTES : documents
     ENCOUNTERS ||--o{ PRESCRIPTIONS : produces
 
@@ -262,6 +273,46 @@ Catatan:
 
 ### 5.3 Registration & Appointment
 
+#### 5.3.0 Master clinics, doctors, dan doctor_schedules
+
+**clinics**
+
+| Column | Type | Constraint | Description |
+|---|---|---|---|
+| id | BIGINT | PK | Clinic identifier |
+| code | VARCHAR(30) | UNIQUE, NOT NULL | Kode poli |
+| name | VARCHAR(100) | NOT NULL | Nama klinik/poli |
+| consultation_fee | BIGINT | NOT NULL, DEFAULT 0 | Tarif konsultasi dasar poli IDR |
+| is_active | BOOLEAN | NOT NULL | Status aktif |
+| created_at | TIMESTAMP | NOT NULL | Waktu dibuat |
+| updated_at | TIMESTAMP | NOT NULL | Waktu diperbarui |
+
+**doctors**
+
+| Column | Type | Constraint | Description |
+|---|---|---|---|
+| id | BIGINT | PK | Doctor identifier |
+| user_id | BIGINT | FK → users.id, UNIQUE, NOT NULL | Akun dokter |
+| is_active | BOOLEAN | NOT NULL | Status aktif |
+| created_at | TIMESTAMP | NOT NULL | Waktu dibuat |
+| updated_at | TIMESTAMP | NOT NULL | Waktu diperbarui |
+
+**doctor_schedules**
+
+| Column | Type | Constraint | Description |
+|---|---|---|---|
+| id | BIGINT | PK | Schedule identifier |
+| doctor_id | BIGINT | FK → doctors.id, NOT NULL | Dokter |
+| clinic_id | BIGINT | FK → clinics.id, NOT NULL | Klinik |
+| day_of_week | TINYINT | NOT NULL | 1 (Senin) s.d. 7 (Minggu) |
+| start_time | TIME | NOT NULL | Jam mulai |
+| end_time | TIME | NOT NULL | Jam selesai, setelah jam mulai |
+| is_active | BOOLEAN | NOT NULL | Status aktif |
+| created_at | TIMESTAMP | NOT NULL | Waktu dibuat |
+| updated_at | TIMESTAMP | NOT NULL | Waktu diperbarui |
+
+Master yang sudah digunakan dinonaktifkan, tidak dihapus.
+
 #### 5.3.1 appointments
 
 Menyimpan jadwal kunjungan pasien.
@@ -273,18 +324,24 @@ Menyimpan jadwal kunjungan pasien.
 | appointment_number | VARCHAR(50) | UNIQUE | Nomor appointment |
 | appointment_date | DATE | NOT NULL | Tanggal kunjungan |
 | appointment_time | TIME | NULL | Jam rencana |
-| clinic_name | VARCHAR(100) | NOT NULL | Klinik tujuan |
+| clinic_id | BIGINT | FK → clinics.id, NOT NULL | Klinik tujuan |
+| doctor_id | BIGINT | FK → doctors.id, NULL | Dokter tujuan (opsional) |
 | status | VARCHAR(30) | NOT NULL | Status appointment |
 | notes | TEXT | NULL | Catatan |
 | created_by | BIGINT | FK → users.id | Pembuat |
 | created_at | TIMESTAMP | NOT NULL | Waktu dibuat |
 | updated_at | TIMESTAMP | NOT NULL | Waktu diperbarui |
 
-Status mengikuti M0:
+Status mengikuti M0 (PRD §12.1):
 - PLANNED
 - CONFIRMED
+- CHECKED_IN
 - CANCELLED
 - NO_SHOW
+
+Transisi yang diizinkan:
+- PLANNED → CONFIRMED atau CANCELLED
+- CONFIRMED → CHECKED_IN, NO_SHOW, atau CANCELLED
 
 #### 5.3.2 registrations
 
@@ -297,7 +354,8 @@ Mencatat proses registrasi kunjungan pasien.
 | appointment_id | BIGINT | FK → appointments.id, NULL | Appointment terkait |
 | registration_number | VARCHAR(50) | UNIQUE, NOT NULL | Nomor registrasi |
 | registration_date | DATE | NOT NULL | Tanggal registrasi |
-| clinic_name | VARCHAR(100) | NOT NULL | Klinik tujuan |
+| clinic_id | BIGINT | FK → clinics.id, NOT NULL | Klinik tujuan |
+| doctor_id | BIGINT | FK → doctors.id, NULL | Dokter tujuan (opsional) |
 | payment_category | VARCHAR(30) | NOT NULL | GENERAL / BPJS_SIMULATION |
 | registration_status | VARCHAR(30) | NOT NULL | Status registrasi |
 | registered_by | BIGINT | FK → users.id | Petugas |
@@ -321,15 +379,19 @@ Menyimpan antrean pelayanan.
 | Column | Type | Constraint | Description |
 |---|---|---|---|
 | id | BIGINT | PK | Queue identifier |
-| registration_id | BIGINT | FK → registrations.id | Registrasi |
-| queue_number | VARCHAR(30) | NOT NULL | Nomor antrean |
+| registration_id | BIGINT | FK → registrations.id, UNIQUE, NOT NULL | Registrasi (relasi 1:0..1) |
+| queue_number | VARCHAR(30) | NOT NULL | Nomor antrean unik per poli & tanggal |
 | queue_date | DATE | NOT NULL | Tanggal antrean |
-| clinic_name | VARCHAR(100) | NOT NULL | Klinik |
+| clinic_id | BIGINT | FK → clinics.id, NOT NULL | Klinik |
 | status | VARCHAR(30) | NOT NULL | Status antrean |
 | called_at | TIMESTAMP | NULL | Waktu dipanggil |
 | served_at | TIMESTAMP | NULL | Waktu mulai dilayani |
+| skipped_at | TIMESTAMP | NULL | Waktu dilewati |
+| reactivated_at | TIMESTAMP | NULL | Waktu reaktivasi terakhir |
+| reactivated_by | BIGINT | FK → users.id, NULL | Petugas yang mereaktivasi |
+| reactivation_reason | TEXT | NULL | Alasan reaktivasi dari SKIPPED |
 | completed_at | TIMESTAMP | NULL | Waktu selesai |
-| managed_by | BIGINT | FK → users.id, NULL | Petugas |
+| managed_by | BIGINT | FK → users.id, NULL | Petugas terakhir |
 | created_at | TIMESTAMP | NOT NULL | Waktu dibuat |
 | updated_at | TIMESTAMP | NOT NULL | Waktu diperbarui |
 
@@ -341,10 +403,25 @@ Status mengikuti M0:
 - NO_SHOW
 - COMPLETED
 
-Catatan:
-- Nomor antrean perlu memiliki aturan keunikan berdasarkan tanggal dan klinik.
-- Reaktivasi antrean SKIPPED harus mengikuti otorisasi dan pencatatan alasan sesuai M0.
-- Riwayat perubahan status perlu dapat ditelusuri melalui audit log.
+Catatan & Concurrency Safety:
+- Unique constraint komposit `(clinic_id, queue_date, queue_number)` wajib diterapkan pada level database untuk mencegah duplikasi nomor antrean.
+- `registration_id` bersifat `UNIQUE` (satu registrasi maksimal memiliki satu antrean).
+- Penomoran antrean (`FR-002`, `AC-QUEUE-001`) harus concurrency-safe: dijalankan dalam database transaction menggunakan pessimistic locking (`SELECT ... FOR UPDATE` pada baris antrean terakhir atau tabel counter antrean per `(clinic_id, queue_date)`) serta mekanisme retry bila terjadi unique conflict.
+- Reaktivasi antrean `SKIPPED` harus mengikuti otorisasi dan mencatat `reactivated_by`, `reactivated_at`, `reactivation_reason`, serta Audit Log sesuai M0.
+- Riwayat perubahan status dicatat melalui Audit Log.
+
+**queue_counters** (opsi implementasi yang dipakai untuk locking nomor antrean)
+
+| Column | Type | Constraint | Description |
+|---|---|---|---|
+| id | BIGINT | PK | Counter identifier |
+| clinic_id | BIGINT | FK → clinics.id | Klinik/poli |
+| queue_date | DATE | NOT NULL | Tanggal antrean |
+| last_number | INT UNSIGNED | NOT NULL, DEFAULT 0 | Nomor terakhir yang dialokasikan |
+| created_at | TIMESTAMP | NOT NULL | Waktu dibuat |
+| updated_at | TIMESTAMP | NOT NULL | Waktu diperbarui |
+
+Unique constraint `(clinic_id, queue_date)` menjaga satu counter per poli dan tanggal. Counter dikunci dalam transaction sebelum nomor antrean dialokasikan.
 
 ---
 
@@ -359,7 +436,8 @@ Menyimpan data kunjungan klinis pasien.
 | id | BIGINT | PK | Encounter identifier |
 | registration_id | BIGINT | FK → registrations.id, UNIQUE | Registrasi |
 | patient_id | BIGINT | FK → patients.id | Pasien |
-| doctor_id | BIGINT | FK → users.id, NULL | Dokter |
+| doctor_id | BIGINT | FK → doctors.id, NULL | Dokter yang ditugaskan (master doctors) |
+| nurse_id | BIGINT | FK → users.id, NULL | Nurse yang ditugaskan |
 | status | VARCHAR(30) | NOT NULL | Status encounter |
 | started_at | TIMESTAMP | NULL | Waktu mulai |
 | completed_at | TIMESTAMP | NULL | Waktu selesai |
@@ -371,6 +449,12 @@ Status mengikuti M0:
 - EXAMINING
 - DIAGNOSED
 - COMPLETED
+
+Penugasan:
+- Registration Staff menugaskan `doctor_id` (merujuk `doctors.id`) dan `nurse_id` (merujuk `users.id` dengan role Nurse) saat registrasi atau check-in, dan dapat memperbaruinya sebelum Encounter `COMPLETED`.
+- Satu Encounter memiliki maksimal satu Nurse pada satu waktu; pergantian dicatat di audit log.
+- Encounter aktif adalah Encounter yang belum `COMPLETED`. Akses Nurse hanya diberikan jika `nurse_id` sama dengan pengguna dan Encounter aktif.
+- Jika `nurse_id` kosong, tidak ada Nurse yang memiliki akses.
 
 #### 5.5.2 vital_signs
 
@@ -400,7 +484,7 @@ Menyimpan diagnosis dalam encounter.
 |---|---|---|---|
 | id | BIGINT | PK | Diagnosis identifier |
 | encounter_id | BIGINT | FK → encounters.id | Encounter |
-| diagnosis_code | VARCHAR(30) | NULL | Kode diagnosis |
+| diagnosis_code | VARCHAR(30) | NULL, wajib sesuai aturan di bawah | Kode diagnosis ICD-10 |
 | diagnosis_name | VARCHAR(255) | NOT NULL | Nama diagnosis |
 | diagnosis_type | VARCHAR(30) | NULL | Jenis diagnosis |
 | notes | TEXT | NULL | Catatan |
@@ -408,7 +492,12 @@ Menyimpan diagnosis dalam encounter.
 | created_at | TIMESTAMP | NOT NULL | Waktu dibuat |
 | updated_at | TIMESTAMP | NOT NULL | Waktu diperbarui |
 
-Standar kode diagnosis dan klasifikasinya perlu ditetapkan sebelum implementasi.
+Aturan kode diagnosis (FR-005):
+- Standar kode diagnosis adalah ICD-10.
+- `diagnosis_code` boleh kosong hanya selama Encounter belum berstatus DIAGNOSED.
+- Transisi Encounter EXAMINING → DIAGNOSED ditolak jika ada diagnosis tanpa kode ICD-10 yang valid.
+- Diagnosis yang ditambahkan atau diubah setelah Encounter berstatus DIAGNOSED wajib memiliki kode ICD-10. Aturan ini tidak memberikan izin koreksi baru.
+- Tidak ada status diagnosis tambahan.
 
 #### 5.5.4 medical_notes
 
@@ -433,6 +522,47 @@ Catatan:
 
 ---
 
+#### 5.5.5 medical_procedures
+
+Menyimpan tindakan/prosedur medis dalam encounter.
+
+| Column | Type | Constraint | Description |
+|---|---|---|---|
+| id | BIGINT | PK | Procedure identifier |
+| encounter_id | BIGINT | FK → encounters.id, NOT NULL | Encounter |
+| procedure_code | VARCHAR(30) | NOT NULL | Kode ICD-9-CM |
+| procedure_name | VARCHAR(255) | NOT NULL | Nama tindakan |
+| notes | TEXT | NULL | Catatan |
+| performed_at | TIMESTAMP | NOT NULL | Waktu tindakan |
+| created_by | BIGINT | FK → users.id, NOT NULL | Dokter pencatat |
+| created_at | TIMESTAMP | NOT NULL | Waktu dibuat |
+| updated_at | TIMESTAMP | NOT NULL | Waktu diperbarui |
+
+Aturan:
+- `procedure_code` wajib dan harus kode ICD-9-CM yang valid.
+- Encounter boleh tidak memiliki tindakan.
+- Tidak ada status tindakan dan tidak dihapus permanen melalui operasi biasa.
+
+#### 5.5.6 nursing_notes
+
+Menyimpan catatan keperawatan dan keluhan awal yang dicatat Nurse pada Encounter aktif yang ditugaskan.
+
+| Column | Type | Constraint | Description |
+|---|---|---|---|
+| id | BIGINT | PK | Nursing note identifier |
+| encounter_id | BIGINT | FK → encounters.id, NOT NULL | Encounter |
+| recorded_by | BIGINT | FK → users.id, NOT NULL | Nurse pencatat |
+| chief_complaint | TEXT | NULL | Keluhan awal pasien |
+| nursing_note | TEXT | NOT NULL | Catatan keperawatan / screening awal |
+| recorded_at | TIMESTAMP | NOT NULL | Waktu pencatatan |
+| created_at | TIMESTAMP | NOT NULL | Waktu dibuat |
+| updated_at | TIMESTAMP | NOT NULL | Waktu diperbarui |
+
+Aturan:
+- Hanya dapat dibuat/diperbarui oleh Nurse yang ditugaskan (`encounters.nurse_id`) selama Encounter masih aktif (belum `COMPLETED`).
+- Doctor yang ditugaskan dapat membaca `nursing_notes` pada Encounter terkait.
+- Akses baca dan perubahan wajib menghasilkan Audit Log dan tidak boleh dihapus permanen.
+
 ### 5.6 Prescription & Pharmacy
 
 #### 5.6.1 medications
@@ -446,6 +576,7 @@ Menyimpan master data obat.
 | name | VARCHAR(150) | NOT NULL | Nama obat |
 | dosage_form | VARCHAR(50) | NULL | Bentuk sediaan |
 | unit | VARCHAR(30) | NOT NULL | Satuan |
+| unit_price | BIGINT | NOT NULL, DEFAULT 0 | Harga satuan obat IDR |
 | is_active | BOOLEAN | NOT NULL | Status aktif |
 | created_at | TIMESTAMP | NOT NULL | Waktu dibuat |
 | updated_at | TIMESTAMP | NOT NULL | Waktu diperbarui |
@@ -460,9 +591,13 @@ Menyimpan resep yang dibuat dari encounter.
 | encounter_id | BIGINT | FK → encounters.id | Encounter |
 | prescription_number | VARCHAR(50) | UNIQUE, NOT NULL | Nomor resep |
 | status | VARCHAR(30) | NOT NULL | Status resep |
+| notes | TEXT | NULL | Catatan resep |
 | prescribed_by | BIGINT | FK → users.id | Dokter |
 | finalized_at | TIMESTAMP | NULL | Waktu finalisasi |
 | dispensed_at | TIMESTAMP | NULL | Waktu penyerahan |
+| cancelled_at | TIMESTAMP | NULL | Waktu pembatalan (sebelum DISPENSED) |
+| cancelled_by | BIGINT | FK → users.id, NULL | User pembatal |
+| cancellation_reason | TEXT | NULL | Alasan pembatalan |
 | created_at | TIMESTAMP | NOT NULL | Waktu dibuat |
 | updated_at | TIMESTAMP | NOT NULL | Waktu diperbarui |
 
@@ -473,7 +608,7 @@ Status mengikuti M0, minimal:
 - CANCELLED
 
 Aturan:
-- Resep FINALIZED dapat dibatalkan sebelum DISPENSED dengan pencatatan riwayat.
+- Resep FINALIZED dapat dibatalkan sebelum DISPENSED dengan pencatatan riwayat (`cancelled_at`, `cancelled_by`, `cancellation_reason`, dan Audit Log).
 - Resep DISPENSED tidak dapat dihapus.
 - Pembatalan resep DISPENSED tidak otomatis mengembalikan stok.
 
@@ -502,7 +637,8 @@ Menyimpan ringkasan stok obat.
 |---|---|---|---|
 | id | BIGINT | PK | Stock identifier |
 | medication_id | BIGINT | FK → medications.id, UNIQUE | Obat |
-| quantity_on_hand | DECIMAL(12,2) | NOT NULL | Jumlah stok |
+| quantity_on_hand | DECIMAL(12,2) | NOT NULL | Jumlah stok saat ini |
+| minimum_stock | DECIMAL(12,2) | NOT NULL, DEFAULT 0 | Batas stok minimum untuk peringatan stok (FR-012) |
 | updated_at | TIMESTAMP | NOT NULL | Waktu diperbarui |
 
 #### 5.6.5 stock_movements
@@ -514,8 +650,8 @@ Menyimpan riwayat pergerakan stok.
 | id | BIGINT | PK | Stock movement identifier |
 | medication_id | BIGINT | FK → medications.id | Obat |
 | prescription_id | BIGINT | FK → prescriptions.id, NULL | Resep terkait |
-| movement_type | VARCHAR(30) | NOT NULL | Jenis pergerakan |
-| quantity | DECIMAL(12,2) | NOT NULL | Jumlah perubahan |
+| movement_type | VARCHAR(30) | NOT NULL | STOCK_IN / DISPENSE / ADJUSTMENT |
+| quantity | DECIMAL(12,2) | NOT NULL | Jumlah perubahan (positif; arah mengikuti movement_type) |
 | reference_number | VARCHAR(100) | NULL | Referensi |
 | notes | TEXT | NULL | Catatan |
 | created_by | BIGINT | FK → users.id | Pengguna |
@@ -523,8 +659,9 @@ Menyimpan riwayat pergerakan stok.
 
 Catatan:
 - Pergerakan stok menjadi catatan transaksi stok.
-- Koreksi stok setelah resep DISPENSED masih merupakan keputusan bisnis terbuka.
-- Rancangan ini belum menetapkan siapa yang berwenang melakukan koreksi.
+- `STOCK_IN` menambah `quantity_on_hand` (penerimaan stok oleh Pharmacist); `DISPENSE` mengurangi `quantity_on_hand` saat dispensing resep `FINALIZED` dan wajib menjaga stok tidak negatif.
+- Koreksi stok setelah resep DISPENSED (termasuk penggunaan `ADJUSTMENT` pasca-dispensing) masih merupakan keputusan bisnis terbuka (DB-OD-002).
+- Rancangan ini belum menetapkan siapa yang berwenang melakukan koreksi pasca-DISPENSED.
 - Kebijakan batch, expiry date, dan multi-gudang belum menjadi cakupan MVP yang disepakati.
 
 ---
@@ -541,7 +678,7 @@ Menyimpan tagihan kunjungan.
 | registration_id | BIGINT | FK → registrations.id, UNIQUE | Registrasi |
 | invoice_number | VARCHAR(50) | UNIQUE, NOT NULL | Nomor invoice |
 | total_amount | BIGINT | NOT NULL | Total tagihan IDR |
-| status | VARCHAR(30) | NOT NULL | Status invoice |
+| status | VARCHAR(30) | NOT NULL | DRAFT / ISSUED / PAID / VOIDED (PRD §12.5) |
 | issued_at | TIMESTAMP | NULL | Waktu diterbitkan |
 | created_at | TIMESTAMP | NOT NULL | Waktu dibuat |
 | updated_at | TIMESTAMP | NOT NULL | Waktu diperbarui |
@@ -554,13 +691,18 @@ Menyimpan rincian komponen tagihan.
 |---|---|---|---|
 | id | BIGINT | PK | Invoice item identifier |
 | invoice_id | BIGINT | FK → invoices.id | Invoice |
-| item_type | VARCHAR(50) | NOT NULL | Kategori item |
+| item_type | VARCHAR(50) | NOT NULL | CONSULTATION / PROCEDURE / MEDICATION |
 | description | VARCHAR(255) | NOT NULL | Deskripsi |
 | quantity | DECIMAL(10,2) | NOT NULL | Jumlah |
-| unit_price | BIGINT | NOT NULL | Harga satuan IDR |
+| unit_price | BIGINT | NOT NULL | Harga satuan IDR (snapshot saat tagihan dibuat) |
 | subtotal | BIGINT | NOT NULL | Subtotal IDR |
 | created_at | TIMESTAMP | NOT NULL | Waktu dibuat |
 | updated_at | TIMESTAMP | NOT NULL | Waktu diperbarui |
+
+Sumber harga komponen tagihan (FR-009):
+- `CONSULTATION`: `clinics.consultation_fee`
+- `PROCEDURE`: `service_tariffs.unit_price` berdasarkan `medical_procedures.procedure_code` (ICD-9-CM)
+- `MEDICATION`: `medications.unit_price` dari item resep yang telah `DISPENSED` (atau difinalisasi sesuai alur layanan). Harga disalin sebagai snapshot ke `invoice_items.unit_price` agar perubahan tarif master tidak mengubah histori tagihan lama.
 
 #### 5.7.3 payments
 
@@ -573,11 +715,20 @@ Menyimpan transaksi pembayaran.
 | payment_number | VARCHAR(50) | UNIQUE, NOT NULL | Nomor pembayaran |
 | payment_method | VARCHAR(50) | NOT NULL | Metode pembayaran |
 | amount | BIGINT | NOT NULL | Nominal IDR |
-| status | VARCHAR(30) | NOT NULL | Status pembayaran |
+| status | VARCHAR(30) | NOT NULL | PENDING / SUCCESS / FAILED (PRD §12.6) |
 | paid_at | TIMESTAMP | NULL | Waktu pembayaran |
 | processed_by | BIGINT | FK → users.id | Kasir |
+| idempotency_key | VARCHAR(100) | UNIQUE, NOT NULL | Idempotency Key permintaan pembayaran |
+| request_hash | VARCHAR(64) | NOT NULL | Hash payload (invoice_id, amount, payment_method) |
 | created_at | TIMESTAMP | NOT NULL | Waktu dibuat |
 | updated_at | TIMESTAMP | NOT NULL | Waktu diperbarui |
+
+Aturan pembayaran:
+- MVP hanya mendukung Full Payment: `amount` harus sama dengan `invoices.total_amount`.
+- Satu Invoice dapat memiliki beberapa percobaan Payment, tetapi maksimal satu berstatus SUCCESS. Penegakan database: unique index pada nilai turunan yang berisi `invoice_id` hanya jika status SUCCESS.
+- Riwayat Payment dipertahankan; Payment SUCCESS tidak boleh ditimpa atau dihapus.
+- Key dan hash yang sama mengembalikan hasil transaksi sebelumnya tanpa Payment baru.
+- Key yang sama dengan hash berbeda ditolak (HTTP 409).
 
 #### 5.7.4 refunds
 
@@ -603,6 +754,22 @@ Aturan:
 - Otoritas pelaksanaan dan persetujuan Void/Refund masih menunggu keputusan bisnis.
 - Batas akumulasi refund terhadap pembayaran asal perlu dijaga oleh validasi transaksi.
 
+#### 5.7.5 service_tariffs
+
+Menyimpan master tarif layanan dan tindakan medis ICD-9-CM sebagai acuan perhitungan tagihan (`FR-009`).
+
+| Column | Type | Constraint | Description |
+|---|---|---|---|
+| id | BIGINT | PK | Tariff identifier |
+| procedure_code | VARCHAR(30) | UNIQUE, NOT NULL | Kode tindakan ICD-9-CM |
+| service_name | VARCHAR(255) | NOT NULL | Nama layanan/tindakan |
+| unit_price | BIGINT | NOT NULL | Tarif IDR |
+| is_active | BOOLEAN | NOT NULL | Status aktif |
+| created_at | TIMESTAMP | NOT NULL | Waktu dibuat |
+| updated_at | TIMESTAMP | NOT NULL | Waktu diperbarui |
+
+Catatan: Master tarif yang sudah digunakan dalam Invoice tidak dihapus, melainkan dinonaktifkan (`is_active = false`). Role yang berwenang mengelola master tarif masih mengikuti Open Decision (`OD-03`).
+
 ---
 
 ### 5.8 Audit & Logging
@@ -627,6 +794,7 @@ Menyimpan jejak aktivitas penting pengguna.
 
 Catatan:
 - Audit log digunakan untuk menelusuri aktivitas penting.
+- Akses baca RME dicatat (user_id, action, entity_id, created_at) tanpa menyalin isi klinis; `old_values` dan `new_values` bernilai NULL.
 - Data audit tidak boleh menjadi sarana menyimpan password, token, atau rahasia autentikasi.
 - Akses ke audit log mengikuti kebijakan yang belum sepenuhnya diputuskan.
 - Retensi dan pengarsipan audit log masih merupakan keputusan terbuka.
@@ -640,6 +808,8 @@ Menyimpan riwayat komunikasi dengan adapter integrasi.
 | id | BIGINT | PK | Integration log identifier |
 | integration_type | VARCHAR(50) | NOT NULL | MOCK_BPJS / MOCK_SATUSEHAT |
 | operation | VARCHAR(100) | NOT NULL | Operasi |
+| correlation_id | VARCHAR(36) | NOT NULL | Penelusuran satu permintaan integrasi |
+| attempt_number | INT | NOT NULL | Urutan percobaan, mulai dari 1 |
 | reference_type | VARCHAR(100) | NULL | Jenis referensi |
 | reference_id | VARCHAR(100) | NULL | ID referensi |
 | request_payload | JSON | NULL | Payload request yang sudah disanitasi |
@@ -652,6 +822,7 @@ Catatan:
 - Payload harus disanitasi sebelum disimpan.
 - Tidak boleh menyimpan data autentikasi atau credential.
 - Integrasi tetap menggunakan mock adapter untuk MVP.
+- Setiap percobaan dicatat sebagai baris tersendiri; retry memakai `correlation_id` yang sama.
 
 ---
 
@@ -682,21 +853,26 @@ Minimal unique constraint:
 - `patients.medical_record_number`
 - `roles.name`
 - `permissions(resource, action)`
+- `clinics.code`
+- `doctors.user_id`
 - `medications.code`
+- `service_tariffs.procedure_code`
 - `appointments.appointment_number`
 - `registrations.registration_number`
+- `queues.registration_id`
+- `queues(clinic_id, queue_date, queue_number)`
 - `prescriptions.prescription_number`
 - `invoices.invoice_number`
 - `payments.payment_number`
 - `refunds.refund_number`
+- `payments.idempotency_key`
+- Maksimal satu Payment berstatus SUCCESS per Invoice.
 
 Unique constraint tambahan:
 - `encounters.registration_id`
 - `medical_notes.encounter_id`
 - `inventory_stocks.medication_id`
 - Pivot key pada `role_user` dan `permission_role`.
-
-Aturan keunikan antrean harus ditetapkan berdasarkan tanggal dan klinik.
 
 ### 6.4 Check Constraints dan Validasi
 
@@ -722,12 +898,20 @@ Index awal dirancang untuk mendukung pola pencarian dan akses operasional MVP.
 | patients | full_name | Pencarian pasien berdasarkan nama |
 | appointments | patient_id, appointment_date | Riwayat appointment pasien |
 | appointments | appointment_date, status | Daftar appointment harian |
+| appointments | doctor_id, appointment_date | Jadwal appointment per dokter |
 | registrations | patient_id, registration_date | Riwayat registrasi |
-| registrations | registration_date, clinic_name | Daftar registrasi klinik |
-| queues | queue_date, clinic_name, status | Monitoring antrean |
+| registrations | registration_date, clinic_id | Daftar registrasi klinik |
+| registrations | doctor_id, registration_date | Daftar registrasi per dokter |
+| doctor_schedules | clinic_id, day_of_week | Jadwal dokter per klinik |
+| queues | queue_date, clinic_id, status | Monitoring antrean |
 | encounters | patient_id | Riwayat encounter pasien |
 | encounters | status | Daftar encounter berdasarkan status |
+| encounters | doctor_id, status | Daftar Encounter aktif milik Doctor |
+| encounters | nurse_id, status | Daftar Encounter aktif milik Nurse |
+| vital_signs | encounter_id | Tanda vital dalam encounter |
+| nursing_notes | encounter_id | Catatan keperawatan dalam encounter |
 | diagnoses | encounter_id | Diagnosis dalam encounter |
+| medical_procedures | encounter_id | Tindakan dalam encounter |
 | prescriptions | encounter_id | Resep berdasarkan encounter |
 | prescription_items | prescription_id | Detail resep |
 | stock_movements | medication_id, created_at | Riwayat pergerakan stok |
@@ -737,6 +921,7 @@ Index awal dirancang untuk mendukung pola pencarian dan akses operasional MVP.
 | audit_logs | user_id, created_at | Aktivitas pengguna |
 | audit_logs | module, entity_type, entity_id | Riwayat entitas |
 | integration_logs | integration_type, status, created_at | Monitoring integrasi |
+| integration_logs | correlation_id | Penelusuran percobaan integrasi |
 
 Catatan:
 - Index final ditentukan berdasarkan query aktual.
@@ -748,25 +933,25 @@ Catatan:
 
 ## 8. Transaction Integrity
 
-### 8.1 Registration Transaction
+### 8.1 Registration & Check-in Transaction
 
-Saat registrasi:
-1. Validasi pasien.
-2. Validasi appointment jika tersedia.
-3. Simpan registrasi.
-4. Buat data antrean apabila proses registrasi memenuhi aturan antrean.
-5. Catat aktivitas penting.
+Saat check-in appointment (`CONFIRMED`) atau registrasi walk-in dilakukan dalam satu database transaction:
+1. Validasi pasien dan klinik aktif (serta dokter jika dipilih).
+2. Jika berasal dari appointment: kunci baris appointment (`SELECT ... FOR UPDATE`), validasi status `CONFIRMED`, dan ubah status menjadi `CHECKED_IN`.
+3. Simpan `registrations`.
+4. Generate nomor antrean secara concurrency-safe (kunci ruang `(clinic_id, queue_date)` atau tabel counter antrean dalam transaksi) dan simpan `queues` berstatus `WAITING`.
+5. Buat `encounters` berstatus `REGISTERED` yang terhubung ke `registration_id` beserta penugasan awal `doctor_id` (`doctors.id`) dan `nurse_id` (`users.id` role Nurse) jika tersedia.
+6. Catat aktivitas penting ke Audit Log.
 
-Operasi yang saling bergantung harus menggunakan database transaction.
+Operasi yang saling bergantung wajib berhasil atau rollback bersama dalam satu database transaction (`H-02`, `H-04`).
 
-### 8.2 Encounter Transaction
+### 8.2 Encounter Lifecycle & Assignment Transaction
 
-Saat encounter dibuat:
-1. Validasi registrasi.
-2. Validasi bahwa registrasi belum memiliki encounter aktif/terkait.
-3. Buat encounter.
-4. Simpan perubahan status terkait.
-5. Catat aktivitas penting.
+Saat penugasan atau perubahan status Encounter dilakukan:
+1. Validasi keberadaan Encounter dan status aktif (bukan `COMPLETED`).
+2. Untuk perubahan penugasan: validasi `doctor_id` (`doctors.is_active = true`) dan `nurse_id` (user aktif ber-role Nurse).
+3. Untuk transisi `EXAMINING → DIAGNOSED`: validasi seluruh diagnosis pada Encounter memiliki kode ICD-10 yang valid.
+4. Simpan perubahan dan catat Audit Log.
 
 ### 8.3 Prescription Transaction
 
@@ -783,13 +968,17 @@ Perubahan status dan pergerakan stok harus konsisten dalam satu transaksi databa
 ### 8.4 Payment Transaction
 
 Saat pembayaran:
-1. Validasi invoice.
-2. Validasi nominal pembayaran.
-3. Simpan transaksi pembayaran.
-4. Perbarui status invoice sesuai hasil pembayaran.
-5. Catat aktivitas penting.
+1. Periksa Idempotency Key: hash sama mengembalikan hasil sebelumnya, hash berbeda ditolak.
+2. Kunci baris Invoice dan validasi status ISSUED.
+3. Validasi nominal sama dengan total tagihan (Full Payment).
+4. Simpan Payment berstatus PENDING.
+5. Jika berhasil, ubah Payment menjadi SUCCESS dan Invoice menjadi PAID.
+6. Jika gagal, Invoice tetap ISSUED; informasi kegagalan dipertahankan sebagai FAILED dengan cara yang tidak merusak konsistensi transaksi.
+7. Catat aktivitas penting.
 
-Aturan pembayaran parsial, lebih dari satu pembayaran, dan status invoice final perlu ditetapkan pada tahap penyelarasan aturan bisnis sebelum implementasi.
+Penyimpanan Payment dan perubahan Invoice berjalan dalam satu database transaction.
+
+Aturan pembayaran dan status mengikuti PRD §12.5, §12.6, dan §13 (lihat §5.7).
 
 ### 8.5 Refund Transaction
 
@@ -870,12 +1059,14 @@ Hal-hal berikut belum boleh dianggap sebagai keputusan final.
 | DB-OD-004 | SOP refund keuangan | Open | Perlu ketentuan proses |
 | DB-OD-005 | Kebijakan NO_SHOW | Open | Perlu aturan operasional |
 | DB-OD-006 | Akses Clinical Audit Log | Open | Mengikuti keputusan bisnis M0 |
-| DB-OD-007 | Pembayaran parsial | To Confirm | Belum dipastikan dalam rancangan |
-| DB-OD-008 | Aturan status invoice | To Confirm | Perlu pemetaan status final |
-| DB-OD-009 | Master klinik dan jadwal dokter | To Confirm | Perlu diputuskan apakah membutuhkan tabel khusus |
-| DB-OD-010 | Standar kode diagnosis | To Confirm | Perlu standar yang digunakan |
+| DB-OD-009 | Master klinik dan jadwal dokter | Closed | Tabel khusus, dimiliki Registration & Appointment (ADR-MOD-004). Role pengelola masih open |
+| DB-OD-010 | Standar kode diagnosis | Closed | ICD-10 (FR-005, keputusan user 12 Desember 2026) |
 | DB-OD-011 | Detail identitas simulasi BPJS | To Confirm | Hanya untuk simulasi MVP |
 | DB-OD-012 | Koreksi catatan klinis | To Confirm | Perlu aturan perubahan dan audit |
+| DB-OD-013 | Sumber tarif layanan dan harga obat (H-08) | Closed | `clinics.consultation_fee`, `medications.unit_price`, dan `service_tariffs` (keputusan user 12 Desember 2026); role pengelola master tarif tetap open |
+| DB-OD-014 | Makna "Assigned Billing/Payment" untuk Cashier | Open | Belum ada kolom penugasan kasir pada tabel `invoices` (`OD-02`) |
+
+Daftar terpadu Open Decisions M0 dan M1 mengacu pada `M1_REVIEW_REPORT.md` §5.
 
 ---
 
@@ -883,7 +1074,7 @@ Hal-hal berikut belum boleh dianggap sebagai keputusan final.
 
 ### ADR-DB-001 — Single Relational Database
 
-**Status:** Proposed
+**Status:** Approved (12 Desember 2026)
 
 MVP menggunakan satu database MySQL sebagai penyimpanan utama seluruh modul.
 
@@ -895,7 +1086,7 @@ MVP menggunakan satu database MySQL sebagai penyimpanan utama seluruh modul.
 
 ### ADR-DB-002 — Module Data Ownership
 
-**Status:** Proposed
+**Status:** Approved (12 Desember 2026)
 
 Setiap modul bertanggung jawab atas data yang dikelolanya. Modul lain mengakses data melalui kontrak internal yang disepakati.
 
@@ -906,7 +1097,7 @@ Setiap modul bertanggung jawab atas data yang dikelolanya. Modul lain mengakses 
 
 ### ADR-DB-003 — Reporting Query Strategy
 
-**Status:** Approved
+**Status:** Approved (12 Desember 2026)
 
 Reporting membaca data melalui query contract dari modul pemilik data. Tidak ada database reporting terpisah pada MVP.
 
@@ -917,7 +1108,7 @@ Reporting membaca data melalui query contract dari modul pemilik data. Tidak ada
 
 ### ADR-DB-004 — Transaction History Preservation
 
-**Status:** Proposed
+**Status:** Approved (12 Desember 2026)
 
 Transaksi penting seperti Payment, Refund, dan Stock Movement mempertahankan histori dan tidak dihapus untuk melakukan koreksi.
 
@@ -932,13 +1123,13 @@ Transaksi penting seperti Payment, Refund, dan Stock Movement mempertahankan his
 
 | Reviewer | Status | Date | Notes |
 |---|---|---|---|
-| Product Owner | Pending Review | - | - |
-| System Designer | Pending Review | - | - |
-| Technical Reviewer | Pending Review | - | - |
+| Product Owner | Approved | 2026-12-12 | Disetujui oleh Project Owner |
+| System Designer | Approved | 2026-12-12 | Selaras lintas dokumen M1 |
+| Technical Reviewer | Approved | 2026-12-12 | Siap sebagai acuan desain database M1 |
 
-**Final Status:** Draft — M1 Review
+**Final Status:** Approved
 
-Dokumen ini belum menjadi dasar implementasi migration atau database sebelum disetujui.
+Dokumen ini telah disetujui sebagai desain database M1; pelaksanaan migration dan coding tetap menunggu instruksi implementasi Project Owner.
 
 ---
 
@@ -947,3 +1138,8 @@ Dokumen ini belum menjadi dasar implementasi migration atau database sebelum dis
 | Version | Date | Changes |
 |---|---|---|
 | 0.1 | 2026-12-12 | Initial database design draft |
+| 0.2 | 2026-12-12 | Koreksi Group 1 (C-01, C-03, C-04, C-05, H-05, H-06) |
+| 0.3 | 2026-12-12 | Master klinik, dokter, dan jadwal (C-06) |
+| 0.4 | 2026-12-12 | Tindakan medis ICD-9-CM (C-07) |
+| 0.5 | 2026-12-12 | Penugasan Nurse pada Encounter (C-02) |
+| 0.6 | 2026-12-12 | Seragamkan `doctor_id` ke `doctors.id`, tambah `doctor_id` opsional pada appointment/registrasi, alur check-in atomik (H-02), `queues` unique & concurrency-safe (H-04), `nursing_notes` (H-07), sumber tarif & `service_tariffs` (H-08), `minimum_stock` & kolom histori pembatalan/reaktivasi (M-01, M-02), dan persetujuan status menjadi Approved |

@@ -4,8 +4,8 @@
 
 - **Project:** MediCore SIMRS
 - **Document:** System Architecture
-- **Version:** 0.1
-- **Status:** Draft — M1 Review
+- **Version:** 0.2
+- **Status:** Approved
 - **Date:** 12 December 2026
 - **Parent Phase:** M1 — System Design
 - **Related Documents:**
@@ -13,6 +13,11 @@
   - `docs/00-product/BUSINESS_PROCESS.md`
   - `docs/00-product/USER_ROLES.md`
   - `docs/00-product/ACCEPTANCE_CRITERIA.md`
+  - `docs/01-system-design/MODULE_DESIGN.md`
+  - `docs/01-system-design/DATABASE_DESIGN.md`
+  - `docs/01-system-design/API_DESIGN.md`
+  - `docs/01-system-design/SECURITY_DESIGN.md`
+  - `docs/01-system-design/UI_UX_DESIGN.md`
 
 ## 2. Purpose
 
@@ -139,15 +144,16 @@ flowchart TB
     end
 
     subgraph Domain["Domain / Module Layer"]
+        IA[Identity & Access]
         PAT[Patient Management]
         REG[Registration & Appointment]
         QUE[Queue Management]
         EMR[Clinical / Encounter]
         RX[Prescription & Pharmacy]
         BILL[Billing & Payment]
-        AUD[Audit Log]
+        AUD[Audit & Logging]
         INT[Integration]
-        REP[Operational Reporting]
+        REP[Reporting & Dashboard]
     end
 
     subgraph Infrastructure["Infrastructure Layer"]
@@ -168,6 +174,7 @@ flowchart TB
     API --> ACCESS
     API --> APP
 
+    APP --> IA
     APP --> PAT
     APP --> REG
     APP --> QUE
@@ -178,6 +185,7 @@ flowchart TB
     APP --> INT
     APP --> REP
 
+    IA --> DB
     PAT --> DB
     REG --> DB
     QUE --> DB
@@ -265,9 +273,9 @@ Daftar berikut merupakan batas modul awal. Detail tanggung jawab, dependensi, en
 |---|---|
 | Identity & Access | Authentication, users, roles, permissions |
 | Patient Management | Patient demographic and patient identity |
-| Registration & Appointment | Registration and appointment |
+| Registration & Appointment | Registration, appointment, and doctor, clinic, and doctor schedule master data |
 | Queue Management | Queue generation and lifecycle |
-| Clinical / Encounter | Encounter, vital signs, diagnosis, medical notes |
+| Clinical / Encounter | Encounter, vital signs, nursing notes, diagnosis, medical procedures, medical notes |
 | Prescription & Pharmacy | Prescription, medication catalog, dispensing, inventory |
 | Billing & Payment | Invoice, payment, receipt, refund-related transaction |
 | Audit & Logging | Audit trail and activity traceability |
@@ -330,7 +338,7 @@ Aturan detail dan skenario kegagalan akan ditentukan pada desain modul dan datab
 
 ### 10.1 Authentication
 
-Laravel Authentication digunakan untuk memverifikasi identitas pengguna.
+Laravel Authentication berbasis **session (cookie + CSRF protection)** digunakan untuk memverifikasi identitas pengguna pada aplikasi web React + Inertia.js (keputusan user 12 Desember 2026).
 
 Authentication menjawab pertanyaan:
 
@@ -356,7 +364,7 @@ Penerapan authorization harus berada di backend. Menyembunyikan menu pada fronte
 - Cashier tidak otomatis memiliki kewenangan Void dan Refund.
 - Audit Log klinis dan teknis harus memiliki pembatasan akses yang sesuai.
 
-Detail matriks permission dan aturan contextual authorization ditentukan pada `AUTHORIZATION_DESIGN.md`.
+Detail matriks permission dan aturan contextual authorization mengacu pada `USER_ROLES.md` dan `SECURITY_DESIGN.md` (pembahasan detail permission tambahan di luar matriks M0 dicatat pada daftar Open Decisions).
 
 ## 11. Integration Architecture
 
@@ -389,7 +397,7 @@ Adapter bertanggung jawab atas:
 - Tidak menganggap mock response sebagai validasi provider sesungguhnya.
 - Perubahan provider tidak boleh memaksa perubahan besar pada domain inti.
 
-Detail kontrak integrasi ditentukan pada `INTEGRATION_DESIGN.md`.
+Detail kontrak integrasi saat ini didefinisikan pada `MODULE_DESIGN.md` dan `API_DESIGN.md` (dokumen `INTEGRATION_DESIGN.md` terpisah bersifat direncanakan apabila diperlukan spesifikasi payload mock yang lebih rinci).
 
 ## 12. Security & Auditability
 
@@ -429,7 +437,7 @@ MVP ditargetkan untuk satu rumah sakit umum dan satu lokasi fasilitas.
 
 Deployment produksi, infrastruktur server, reverse proxy, SSL, backup, monitoring, dan disaster recovery belum ditetapkan secara teknis dalam dokumen ini.
 
-Detailnya akan didefinisikan pada `DEPLOYMENT_ARCHITECTURE.md`.
+Detail arsitektur deployment produksi akan didefinisikan pada `DEPLOYMENT_ARCHITECTURE.md` (direncanakan sebelum deployment produksi; belum dibuat pada fase M1).
 
 ## 14. Testing Architecture
 
@@ -446,7 +454,7 @@ Kategori:
 
 Pest/PHPUnit menjadi fondasi testing backend.
 
-Detail test strategy dan test coverage ditentukan pada `TESTING_STRATEGY.md`.
+Detail strategi pengujian lanjutan dapat dilengkapi pada `TESTING_STRATEGY.md` (direncanakan; acuan skenario pengujian MVP saat ini mengacu pada `ACCEPTANCE_CRITERIA.md` dan `SECURITY_DESIGN.md` §18).
 
 ## 15. Architectural Constraints
 
@@ -484,15 +492,18 @@ Batasan berikut wajib dipertahankan:
 Hal-hal berikut belum diputuskan pada dokumen ini:
 
 1. Struktur folder dan namespace final setiap modul.
-2. Detail pola komunikasi antar-modul.
-3. Apakah proses asynchronous memerlukan queue worker pada MVP.
-4. Strategi file storage untuk dokumen dan lampiran.
-5. Strategi caching dan invalidation.
-6. Detail session management dan kebijakan autentikasi.
-7. Detail observability dan monitoring.
-8. Infrastruktur deployment produksi.
-9. Strategi backup dan disaster recovery.
-10. Kebijakan retensi teknis untuk log dan data operasional.
+2. Apakah proses asynchronous memerlukan queue worker pada MVP.
+3. Strategi file storage untuk dokumen dan lampiran (termasuk penyimpanan/rendering kuitansi PDF).
+4. Strategi caching dan invalidation.
+5. Durasi idle timeout dan absolute session lifetime untuk mekanisme session-based authentication.
+6. Detail observability dan monitoring.
+7. Infrastruktur deployment produksi.
+8. Strategi backup dan disaster recovery.
+9. Kebijakan retensi teknis untuk log dan data operasional.
+
+Catatan: Pola komunikasi antar-modul telah ditetapkan melalui Application Services dan kontrak internal (`MODULE_DESIGN.md` ADR-MOD-002), dan mekanisme autentikasi MVP telah ditetapkan menggunakan session-based authentication.
+
+Daftar lengkap Open Decisions bisnis dari M0 (otorisasi Void/Refund, koreksi stok pasca-`DISPENSED`, retensi/archiving Audit Log, SOP refund keuangan, kebijakan `NO_SHOW`, dan akses Clinical Audit Log) serta Open Decisions teknis M1 mengacu pada satu daftar terpadu di `M1_REVIEW_REPORT.md` §5 (dan `PRD.md` §16, `USER_ROLES.md` §5, `ACCEPTANCE_CRITERIA.md` §4).
 
 Keputusan akan dibuat pada dokumen M1 yang relevan dan tidak boleh diasumsikan sebagai keputusan final sebelum direview.
 
@@ -500,11 +511,18 @@ Keputusan akan dibuat pada dokumen M1 yang relevan dan tidak boleh diasumsikan s
 
 | Role | Responsibility | Status |
 |---|---|---|
-| Product Owner / Stakeholder | Validasi kesesuaian dengan kebutuhan produk | Pending |
-| System Architect / Technical Reviewer | Validasi arsitektur dan konsistensi teknis | Pending |
-| Development Lead | Validasi kelayakan implementasi | Pending |
+| Product Owner / Stakeholder | Validasi kesesuaian dengan kebutuhan produk | Approved (12 Desember 2026) |
+| System Architect / Technical Reviewer | Validasi arsitektur dan konsistensi teknis | Approved (12 Desember 2026) |
+| Development Lead | Validasi kelayakan implementasi | Approved (12 Desember 2026) |
 
-- **Document Status:** Draft — M1 Review
-- **M1 Status:** In Progress
+- **Document Status:** Approved
+- **M1 Status:** Approved
 - **Implementation Status:** Not Started
-- Dokumen ini belum memberikan izin untuk memulai coding atau inisialisasi Laravel.
+- M1 System Design telah disetujui oleh Project Owner pada 12 Desember 2026. Implementasi coding tetap menunggu instruksi eksplisit Project Owner.
+
+## 19. Change Log
+
+| Version | Date | Changes |
+|---|---|---|
+| 0.1 | 2026-12-12 | Initial system architecture draft |
+| 0.2 | 2026-12-12 | Sinkronisasi 10 modul di diagram §6.1, perbaiki rujukan dokumen M1 (M-03, L-01), tetapkan session-based auth (OD-01), selaraskan Open Decisions (M-04, M-07), dan persetujuan status menjadi Approved |

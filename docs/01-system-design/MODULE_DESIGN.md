@@ -4,8 +4,8 @@
 
 - **Project:** MediCore SIMRS
 - **Document:** Module Design
-- **Version:** 0.1
-- **Status:** Draft — M1 Review
+- **Version:** 0.3
+- **Status:** Approved
 - **Date:** 12 December 2026
 - **Parent Phase:** M1 — System Design
 - **Related Documents:**
@@ -14,6 +14,10 @@
   - `docs/00-product/USER_ROLES.md`
   - `docs/00-product/ACCEPTANCE_CRITERIA.md`
   - `docs/01-system-design/SYSTEM_ARCHITECTURE.md`
+  - `docs/01-system-design/DATABASE_DESIGN.md`
+  - `docs/01-system-design/API_DESIGN.md`
+  - `docs/01-system-design/SECURITY_DESIGN.md`
+  - `docs/01-system-design/UI_UX_DESIGN.md`
 
 ---
 
@@ -96,11 +100,11 @@ MediCore SIMRS menggunakan 10 modul utama.
 |---|---|---|
 | 1 | Identity & Access | Authentication, user, role, permission |
 | 2 | Patient Management | Identitas dan demografi pasien |
-| 3 | Registration & Appointment | Registrasi dan appointment |
+| 3 | Registration & Appointment | Registrasi, appointment, serta master dokter, klinik/poli, dan jadwal dokter |
 | 4 | Queue Management | Pembuatan dan lifecycle antrean |
-| 5 | Clinical / Encounter | Encounter, vital signs, diagnosis, catatan medis |
+| 5 | Clinical / Encounter | Encounter, vital signs, catatan keperawatan, diagnosis, tindakan medis, catatan medis |
 | 6 | Prescription & Pharmacy | Resep, katalog obat, dispensing, inventory |
-| 7 | Billing & Payment | Invoice, Payment, receipt, Refund |
+| 7 | Billing & Payment | Invoice, tarif tindakan, Payment, receipt, Refund |
 | 8 | Audit & Logging | Audit trail dan aktivitas sistem |
 | 9 | Integration | Mock BPJS dan mock SATUSEHAT |
 | 10 | Reporting & Dashboard | Statistik dan informasi operasional |
@@ -120,34 +124,36 @@ flowchart TB
     IN[Integration]
     RD[Reporting & Dashboard]
 
-    IA --> PM
-    IA --> RA
-    IA --> QM
-    IA --> CE
-    IA --> PP
-    IA --> BP
+    RA --> IA
+    QM --> IA
+    CE --> IA
+    PP --> IA
+    BP --> IA
+    PM --> IA
+    IN --> IA
+    RD --> IA
+    AL --> IA
 
-    PM --> RA
-    PM --> CE
-    RA --> QM
-    RA --> CE
-    QM --> CE
-    CE --> PP
-    CE --> BP
+    RA --> PM
+    QM --> RA
+    CE --> PM
+    CE --> RA
+    CE --> QM
+    PP --> CE
+    BP --> RA
+    BP --> CE
+    BP --> PP
 
-    PP --> BP
+    IN --> PM
+    IN --> CE
 
-    PM --> IN
-    CE --> IN
+    RD --> PM
+    RD --> RA
+    RD --> QM
+    RD --> CE
+    RD --> PP
+    RD --> BP
 
-    PM --> RD
-    RA --> RD
-    QM --> RD
-    CE --> RD
-    PP --> RD
-    BP --> RD
-
-    IA -.-> AL
     PM -.-> AL
     RA -.-> AL
     QM -.-> AL
@@ -159,11 +165,10 @@ flowchart TB
 
 **Diagram interpretation:**
 
-- Garis penuh menggambarkan dependensi atau kebutuhan informasi antar-domain.
-- Garis putus-putus menggambarkan kebutuhan pencatatan aktivitas.
-- Diagram menunjukkan hubungan konseptual, bukan izin untuk melakukan akses langsung ke tabel modul lain.
-- Reporting menggunakan data yang disediakan melalui mekanisme pembacaan yang disepakati.
-- Detail kontrak antar-modul akan ditentukan pada desain teknis berikutnya.
+- Garis penuh (`A --> B`) berarti modul `A` **bergantung pada** (`depends on`) kontrak modul `B` (bersifat asiklik / bebas circular dependency).
+- Garis putus-putus (`-.-> AL`) menggambarkan pengiriman audit event melalui shared `Audit Interface` ke Audit & Logging.
+- Diagram menunjukkan hubungan kontrak antar-domain, bukan izin untuk melakukan akses langsung ke tabel modul lain.
+- Orkestrasi lintas modul (seperti alur Check-in yang membentuk Registration, Queue, dan Encounter) dilakukan pada Application Layer.
 
 ---
 
@@ -219,8 +224,12 @@ Modul ini menjadi pemilik data:
 
 ### Dependencies
 
-- Audit & Logging untuk pencatatan aktivitas administrasi dan keamanan.
-- Seluruh modul bisnis membutuhkan informasi identitas dan hasil authorization.
+**Depends On:**
+- Tidak memiliki dependensi domain terhadap modul bisnis lain.
+- Menggunakan shared `Audit Interface` (Audit & Logging) untuk pencatatan aktivitas administrasi dan keamanan.
+
+**Consumed By:**
+- Seluruh modul bisnis dan teknis (untuk konteks identitas dan hasil authorization).
 
 ### Exclusions
 
@@ -276,12 +285,15 @@ Modul ini memiliki ownership terhadap:
 
 ### Dependencies
 
+**Depends On:**
 - Identity & Access untuk authentication dan authorization.
+- Audit & Logging (melalui `Audit Interface`) untuk pencatatan aktivitas sensitif.
+
+**Consumed By:**
 - Registration & Appointment untuk registrasi pelayanan.
 - Clinical / Encounter untuk referensi identitas pasien.
 - Integration untuk kebutuhan mapping identitas pada mock integration.
 - Reporting & Dashboard untuk informasi agregat.
-- Audit & Logging untuk pencatatan aktivitas sensitif.
 
 ### Exclusions
 
@@ -310,6 +322,9 @@ Mengelola proses pendaftaran pelayanan rawat jalan dan jadwal Appointment pasien
 - Appointment status management.
 - Registration validation.
 - Patient-to-service registration association.
+- Doctor profile management (terhubung dengan akun User milik Identity & Access).
+- Clinic/poli management.
+- Doctor schedule management.
 
 ### Main Domain Concepts
 
@@ -317,6 +332,9 @@ Mengelola proses pendaftaran pelayanan rawat jalan dan jadwal Appointment pasien
 - Appointment
 - Outpatient Service
 - Registration Status
+- Doctor Profile
+- Clinic
+- Doctor Schedule
 
 ### Data Ownership
 
@@ -326,6 +344,9 @@ Modul ini memiliki ownership terhadap:
 - Appointment.
 - Status Appointment.
 - Hubungan registrasi dengan pasien dan layanan.
+- Profil dokter, klinik/poli (termasuk `consultation_fee`), dan jadwal dokter.
+
+Akun, autentikasi, dan role dokter tetap dimiliki Identity & Access. Modul lain membaca master ini melalui kontrak query. Role yang berwenang mengelola master ini belum ditetapkan (tidak ada pada matriks M0).
 
 ### Business Rules
 
@@ -334,16 +355,21 @@ Modul ini memiliki ownership terhadap:
 3. Appointment mengikuti lifecycle yang telah ditetapkan pada PRD.
 4. Appointment yang telah dibatalkan harus mempertahankan histori.
 5. Appointment yang ditandai NO_SHOW harus mengikuti kebijakan NO_SHOW yang disepakati.
-6. Registrasi pelayanan harus memenuhi persyaratan bisnis sebelum diteruskan ke antrean.
+6. Registrasi pelayanan dan check-in harus memenuhi persyaratan bisnis sebelum diteruskan ke antrean dan Encounter oleh Application Layer.
 7. Perubahan status harus dapat ditelusuri.
 
 ### Dependencies
 
+**Depends On:**
 - Patient Management untuk identitas pasien.
-- Identity & Access untuk authorization.
-- Queue Management untuk pembuatan antrean.
-- Clinical / Encounter untuk proses kunjungan.
-- Audit & Logging untuk aktivitas registrasi.
+- Identity & Access untuk authorization dan referensi akun User dokter.
+- Audit & Logging (melalui `Audit Interface`) untuk aktivitas registrasi.
+
+**Consumed By:**
+- Queue Management untuk referensi registrasi dan klinik.
+- Clinical / Encounter untuk referensi registrasi, klinik, dan master dokter (`doctors`).
+- Billing & Payment untuk referensi registrasi dan tarif konsultasi poli (`consultation_fee`).
+- Reporting & Dashboard untuk statistik registrasi dan appointment.
 
 ### Exclusions
 
@@ -404,11 +430,14 @@ Modul ini memiliki ownership terhadap:
 
 ### Dependencies
 
-- Registration & Appointment untuk sumber registrasi.
-- Patient Management untuk identitas pasien.
-- Clinical / Encounter untuk hubungan pelayanan.
+**Depends On:**
+- Registration & Appointment untuk sumber registrasi dan klinik.
 - Identity & Access untuk otorisasi.
-- Audit & Logging untuk pencatatan perubahan status.
+- Audit & Logging (melalui `Audit Interface`) untuk pencatatan perubahan status dan reaktivasi.
+
+**Consumed By:**
+- Clinical / Encounter untuk konteks antrean pelayanan.
+- Reporting & Dashboard untuk statistik antrean.
 
 ### Exclusions
 
@@ -432,8 +461,10 @@ Mengelola proses pelayanan klinis rawat jalan dan dokumentasi rekam medis elektr
 - Encounter creation.
 - Encounter lifecycle.
 - Vital signs recording.
+- Nursing notes & initial screening recording (oleh Nurse pada Encounter aktif yang ditugaskan).
 - Diagnosis recording.
-- Medical notes.
+- Medical procedure recording (ICD-9-CM).
+- Medical notes (SOAP oleh Doctor).
 - Clinical record management.
 - Encounter completion.
 - Clinical data access validation.
@@ -442,7 +473,9 @@ Mengelola proses pelayanan klinis rawat jalan dan dokumentasi rekam medis elektr
 
 - Encounter
 - Vital Signs
+- Nursing Note
 - Diagnosis
+- Medical Procedure
 - Medical Note
 - Clinical Record
 
@@ -450,35 +483,43 @@ Mengelola proses pelayanan klinis rawat jalan dan dokumentasi rekam medis elektr
 
 Modul ini memiliki ownership terhadap:
 
-- Encounter.
+- Encounter (termasuk penugasan `doctor_id` dan `nurse_id`).
 - Vital signs.
+- Catatan keperawatan (`nursing_notes`).
 - Diagnosis.
-- Catatan medis.
+- Tindakan/prosedur medis.
+- Catatan medis dokter.
 - Status pelayanan klinis.
 - Hubungan data klinis dengan Encounter.
 
 ### Business Rules
 
-1. Encounter harus terhubung dengan pasien yang valid.
+1. Encounter harus terhubung dengan pasien dan registrasi yang valid.
 2. Data klinis harus terhubung dengan Encounter yang sesuai.
-3. Nurse hanya dapat mengakses Encounter aktif yang ditugaskan kepadanya sesuai ketentuan M0.
-4. Doctor hanya dapat mengubah data klinis sesuai hak akses dan konteks pelayanan.
-5. Diagnosis harus menggunakan referensi ICD-10 sesuai kebutuhan produk.
-6. Encounter mengikuti lifecycle yang ditentukan pada PRD.
-7. Encounter yang COMPLETED tidak boleh diperlakukan sebagai Encounter aktif.
-8. Koreksi data klinis harus mempertahankan histori sesuai kebijakan audit.
-9. Akses data klinis harus melalui authorization backend.
+3. Nurse hanya dapat mengakses Encounter aktif yang ditugaskan kepadanya sesuai ketentuan M0. Penugasan dilakukan oleh Registration Staff saat registrasi atau check-in; data penugasan dimiliki modul ini dan diubah melalui kontraknya.
+4. Nurse mencatat tanda vital dan catatan keperawatan/keluhan awal pada Encounter aktif yang ditugaskan.
+5. Doctor (`doctor_id` merujuk `doctors.id` pada modul Registration & Appointment) hanya dapat mengubah data klinis sesuai hak akses dan konteks pelayanan.
+6. Diagnosis menggunakan standar ICD-10. Kode wajib ada agar Encounter dapat berubah menjadi DIAGNOSED, serta pada diagnosis yang ditambahkan atau diubah setelahnya. Tidak ada status diagnosis tambahan.
+7. Tindakan medis dicatat oleh Doctor pada Encounter yang menjadi tanggung jawabnya dan wajib berkode ICD-9-CM. Tindakan bersifat opsional per Encounter dan tidak memiliki status tersendiri. Perubahan dan akses bacanya diaudit.
+8. Encounter mengikuti lifecycle yang ditentukan pada PRD (`REGISTERED → EXAMINING → DIAGNOSED → COMPLETED`).
+9. Encounter yang COMPLETED tidak boleh diperlakukan sebagai Encounter aktif.
+10. Koreksi data klinis harus mempertahankan histori sesuai kebijakan audit.
+11. Akses baca dan tulis data klinis harus melalui authorization backend serta menghasilkan Audit Log.
 
 ### Dependencies
 
+**Depends On:**
 - Patient Management untuk identitas pasien.
-- Registration & Appointment untuk sumber kunjungan.
+- Registration & Appointment untuk sumber kunjungan dan referensi master dokter (`doctors`).
 - Queue Management untuk konteks antrean pelayanan.
-- Identity & Access untuk authentication dan authorization.
-- Prescription & Pharmacy untuk kebutuhan pembuatan resep.
-- Billing & Payment untuk informasi layanan yang menjadi dasar penagihan sesuai kontrak.
-- Integration untuk mock SATUSEHAT.
-- Audit & Logging untuk aktivitas klinis.
+- Identity & Access untuk authentication dan authorization (termasuk referensi akun `nurse_id`).
+- Audit & Logging (melalui `Audit Interface`) untuk aktivitas baca dan tulis klinis.
+
+**Consumed By:**
+- Prescription & Pharmacy untuk referensi Encounter pada pembuatan resep.
+- Billing & Payment untuk informasi layanan dan tindakan medis yang menjadi dasar penagihan.
+- Integration untuk mock SATUSEHAT (pengiriman data klinis).
+- Reporting & Dashboard untuk statistik Encounter dan klinis sesuai hak akses.
 
 ### Exclusions
 
@@ -523,10 +564,10 @@ Mengelola resep, katalog obat, persediaan obat, dan proses dispensing.
 
 Modul ini memiliki ownership terhadap:
 
-- Master obat.
-- Data stok obat.
+- Master obat (termasuk `unit_price` sebagai acuan harga obat).
+- Data stok obat (termasuk `minimum_stock`).
 - Mutasi stok.
-- Prescription.
+- Prescription (termasuk histori pembatalan sebelum `DISPENSED`).
 - Prescription item.
 - Dispensing record.
 
@@ -545,10 +586,13 @@ Modul ini memiliki ownership terhadap:
 
 ### Dependencies
 
-- Clinical / Encounter untuk referensi klinis dan resep.
+**Depends On:**
+- Clinical / Encounter untuk referensi klinis dan Encounter yang sah.
 - Identity & Access untuk authorization.
-- Billing & Payment untuk informasi yang dibutuhkan dalam penagihan sesuai kontrak.
-- Audit & Logging untuk aktivitas resep, stok, dan dispensing.
+- Audit & Logging (melalui `Audit Interface`) untuk aktivitas resep, stok, dan dispensing.
+
+**Consumed By:**
+- Billing & Payment untuk informasi item dan harga obat yang menjadi dasar penagihan.
 - Reporting & Dashboard untuk statistik obat dan stok.
 
 ### Exclusions
@@ -584,6 +628,7 @@ Mengelola tagihan pelayanan, Invoice, pembayaran, kuitansi, dan pencatatan Refun
 
 - Invoice
 - Invoice Item
+- Service Tariff (tarif tindakan medis ICD-9-CM)
 - Payment
 - Payment Reference
 - Refund
@@ -595,6 +640,7 @@ Modul ini memiliki ownership terhadap:
 
 - Invoice.
 - Invoice items.
+- Master tarif tindakan (`service_tariffs`).
 - Payment.
 - Refund records.
 - Receipt.
@@ -603,24 +649,31 @@ Modul ini memiliki ownership terhadap:
 ### Business Rules
 
 1. Invoice harus memiliki referensi pelayanan atau sumber tagihan yang valid.
-2. Invoice mengikuti lifecycle yang ditetapkan pada PRD.
-3. Payment harus mengacu pada Invoice.
-4. Payment yang berhasil tidak boleh dihapus untuk menghilangkan histori transaksi.
-5. Payment idempotency harus mencegah transaksi ganda.
-6. Kegagalan transaksi tidak boleh menghasilkan status SUCCESS yang tidak valid.
-7. Refund merupakan transaksi terpisah yang merujuk Payment asli.
-8. Refund tidak boleh menghapus histori Payment asli.
-9. Refund tidak otomatis mengubah Invoice menjadi VOIDED.
-10. Cashier tidak otomatis memiliki kewenangan Void atau Refund.
-11. Otorisasi Void dan Refund harus mengikuti keputusan stakeholder.
-12. Operasi finansial penting harus memiliki Audit Log.
+2. Invoice mengikuti lifecycle yang ditetapkan pada PRD (`DRAFT → ISSUED → PAID`, serta `ISSUED → VOIDED`).
+3. Perhitungan tagihan otomatis menggunakan `consultation_fee` dari klinik (`Registration & Appointment`), `service_tariffs` untuk tindakan medis (`Clinical / Encounter`), dan `unit_price` obat dari resep (`Prescription & Pharmacy`).
+4. Payment harus mengacu pada Invoice.
+5. Payment yang berhasil tidak boleh dihapus untuk menghilangkan histori transaksi.
+6. Payment idempotency harus mencegah transaksi ganda.
+7. Kegagalan transaksi tidak boleh menghasilkan status SUCCESS yang tidak valid.
+8. Refund merupakan transaksi terpisah yang merujuk Payment asli.
+9. Refund tidak boleh menghapus histori Payment asli.
+10. Refund tidak otomatis mengubah Invoice menjadi VOIDED.
+11. Cashier tidak otomatis memiliki kewenangan Void atau Refund.
+12. Otorisasi Void dan Refund harus mengikuti keputusan stakeholder.
+13. Operasi finansial penting harus memiliki Audit Log.
+14. MVP hanya mendukung Full Payment, dengan maksimal satu Payment SUCCESS per Invoice; riwayat Payment dipertahankan.
+15. Status Invoice (DRAFT, ISSUED, PAID, VOIDED) dan Payment (PENDING, SUCCESS, FAILED) mengikuti PRD §12.5 dan §12.6.
 
 ### Dependencies
 
-- Clinical / Encounter untuk informasi layanan yang menjadi dasar penagihan.
-- Prescription & Pharmacy untuk informasi yang relevan terhadap penagihan obat.
+**Depends On:**
+- Registration & Appointment untuk informasi kunjungan dan `consultation_fee` klinik.
+- Clinical / Encounter untuk informasi layanan dan tindakan medis yang menjadi dasar penagihan.
+- Prescription & Pharmacy untuk informasi obat dan `unit_price` yang menjadi dasar penagihan.
 - Identity & Access untuk authorization.
-- Audit & Logging untuk pencatatan transaksi.
+- Audit & Logging (melalui `Audit Interface`) untuk pencatatan transaksi.
+
+**Consumed By:**
 - Reporting & Dashboard untuk statistik finansial yang telah dibatasi hak aksesnya.
 
 ### Exclusions
@@ -681,12 +734,16 @@ Technical application logs dan clinical audit records harus dibedakan berdasarka
 6. IT Administrator tidak otomatis memiliki akses ke audit log klinis.
 7. Kebijakan retensi dan archiving tetap mengikuti keputusan stakeholder.
 8. Audit logging tidak boleh mengekspos data sensitif secara berlebihan.
+9. Akses baca RME wajib dicatat tanpa menyalin isi klinis. Ketentuan ini tidak menetapkan siapa yang boleh mengakses Clinical Audit Log.
 
 ### Dependencies
 
-- Identity & Access untuk identitas aktor dan authorization.
-- Seluruh modul bisnis sebagai sumber aktivitas yang perlu dicatat.
+**Depends On:**
+- Identity & Access untuk identitas aktor dan authorization pembacaan audit log.
 - Infrastructure Logging untuk kebutuhan log teknis.
+
+**Consumed By:**
+- Seluruh modul bisnis sebagai tujuan pencatatan aktivitas melalui shared `Audit Interface`.
 
 ### Exclusions
 
@@ -752,11 +809,15 @@ Modul ini bukan pemilik utama data pasien atau data klinis.
 
 ### Dependencies
 
+**Depends On:**
 - Identity & Access untuk authorization operasional.
 - Patient Management untuk kebutuhan mapping identitas pasien.
-- Clinical / Encounter untuk kebutuhan mapping data klinis.
-- Audit & Logging untuk pencatatan aktivitas integrasi.
+- Clinical / Encounter untuk kebutuhan mapping data klinis (mock SATUSEHAT).
+- Audit & Logging (melalui `Audit Interface`) untuk pencatatan aktivitas integrasi.
 - Infrastructure Logging untuk observability teknis.
+
+**Consumed By:**
+- Registration & Appointment / Application Layer (ketika memicu simulasi eligibility BPJS) dan modul terkait secara orkestrasi.
 
 ### Exclusions
 
@@ -816,6 +877,7 @@ Modul ini bukan pemilik data transaksi sumber.
 
 ### Dependencies
 
+**Depends On:**
 - Patient Management melalui kontrak query.
 - Registration & Appointment melalui kontrak query.
 - Queue Management melalui kontrak query.
@@ -823,6 +885,9 @@ Modul ini bukan pemilik data transaksi sumber.
 - Prescription & Pharmacy melalui kontrak query.
 - Billing & Payment melalui kontrak query yang dibatasi authorization.
 - Identity & Access untuk authorization.
+
+**Consumed By:**
+- Tidak dikonsumsi oleh modul transaksi bisnis lain (hanya melayani Presentation Layer / dashboard & laporan).
 
 ### Reporting Strategy
 
@@ -849,48 +914,49 @@ Modul ini tidak memiliki tanggung jawab atas:
 
 Bagian ini mendefinisikan hubungan antar-modul berdasarkan proses bisnis MVP.
 
-### 6.1 Outpatient Registration Workflow
+### 6.1 Outpatient Registration & Check-in Workflow
 
 ```mermaid
 flowchart TD
     A[Registration Staff] --> B[Patient Management]
-    B --> C[Registration & Appointment]
-    C --> D[Queue Management]
-    D --> E[Clinical / Encounter]
-    E --> F[Audit & Logging]
+    B --> C[Application Check-in / Registration Service]
+    C --> D[Registration & Appointment]
+    C --> E[Queue Management]
+    C --> F[Clinical / Encounter]
+    C -.-> G[Audit & Logging]
 ```
 
 Flow:
 
-1. Registration Staff mencari atau membuat pasien.
-2. Patient Management menyediakan identitas pasien.
-3. Registration & Appointment membuat registrasi pelayanan.
-4. Queue Management membuat nomor antrean.
-5. Clinical / Encounter menerima konteks kunjungan saat pelayanan dimulai.
-6. Aktivitas penting dicatat melalui Audit & Logging.
+1. Registration Staff mencari atau membuat pasien melalui Patient Management.
+2. Pada saat check-in appointment `CONFIRMED` atau registrasi walk-in, Application Service mengorkestrasi satu transaction boundary:
+   - Mengubah Appointment menjadi `CHECKED_IN` (jika berasal dari Appointment) dan membuat `Registration`.
+   - Memanggil Queue Management untuk men-generate nomor antrean unik secara concurrency-safe (`WAITING`).
+   - Memanggil Clinical / Encounter untuk membuat `Encounter` berstatus `REGISTERED` beserta penugasan awal `doctor_id` dan `nurse_id` (opsional/sesuai ketersediaan).
+3. Aktivitas penting dicatat melalui Audit & Logging.
 
 ### 6.2 Clinical Workflow
 
 ```mermaid
 flowchart TD
-    A[Active Encounter] --> B[Clinical / Encounter]
-    B --> C[Vital Signs]
-    B --> D[Diagnosis]
-    B --> E[Medical Notes]
-    B --> F[Prescription & Pharmacy]
+    A[Encounter REGISTERED] --> B[Nurse: Vital Signs & Nursing Notes]
+    B --> C[Encounter EXAMINING]
+    C --> D[Doctor: Diagnosis, Procedures & Medical Notes]
+    D --> E[Encounter DIAGNOSED]
+    E --> F[Prescription & Pharmacy]
     F --> G[Dispensing]
-    B --> H[Encounter Completion]
+    E --> H[Encounter COMPLETED]
 ```
 
 Flow:
 
-1. Encounter dibuat berdasarkan registrasi yang valid.
-2. Nurse mencatat vital signs sesuai penugasan.
-3. Doctor melakukan pemeriksaan.
-4. Doctor mencatat diagnosis dan medical notes.
+1. Encounter telah dibuat berstatus `REGISTERED` saat registrasi/check-in.
+2. Nurse yang ditugaskan mencatat vital signs dan nursing notes/keluhan awal sehingga Encounter beralih ke `EXAMINING`.
+3. Doctor yang ditugaskan melakukan pemeriksaan, mencatat diagnosis (kode ICD-10 wajib saat/setelah `DIAGNOSED`), tindakan medis ICD-9-CM (bila ada), dan medical notes (SOAP).
+4. Doctor memfinalisasi diagnosis (`EXAMINING → DIAGNOSED`).
 5. Doctor membuat dan memfinalisasi Prescription bila diperlukan.
 6. Pharmacist melakukan dispensing sesuai kewenangan.
-7. Encounter diselesaikan sesuai lifecycle.
+7. Doctor menyelesaikan Encounter (`DIAGNOSED → COMPLETED`).
 
 ### 6.3 Billing & Payment Workflow
 
@@ -1100,17 +1166,14 @@ Semua pengujian harus menggunakan data sintetis atau demo.
 Keputusan berikut masih perlu ditetapkan pada dokumen desain terkait:
 
 1. Struktur folder dan namespace setiap modul.
-2. Apakah setiap modul memiliki service interface tersendiri atau menggunakan pola application service yang lebih sederhana.
-3. Strategi implementasi domain events.
-4. Mekanisme query lintas modul untuk dashboard.
-5. Strategi read model dan agregasi laporan.
-6. Apakah modul Integration memerlukan asynchronous processing.
-7. Strategi pengelolaan file dan dokumen.
-8. Batas transaksi untuk setiap workflow lintas modul.
-9. Strategi audit event ketika operasi domain gagal.
-10. Detail kepemilikan master data layanan dan poli.
+2. Strategi implementasi domain events (bersifat opsional pada MVP sesuai ADR-MOD-002).
+3. Optimasi read model khusus untuk laporan (hanya dipertimbangkan jika uji performa menunjukkan kebutuhan sesuai ADR-MOD-003).
+4. Apakah modul Integration memerlukan asynchronous processing (queue worker).
+5. Strategi pengelolaan file dan dokumen (termasuk penyimpanan/rendering kuitansi PDF).
+6. Strategi audit event ketika operasi domain gagal.
+7. Role yang berwenang mengelola master dokter, klinik/poli, jadwal dokter, serta master tarif tindakan (kepemilikan modul telah diputuskan).
 
-Keputusan bisnis yang masih unresolved dari M0 tetap berlaku dan tidak boleh dianggap telah diputuskan oleh dokumen ini.
+Catatan: Pola komunikasi antar-modul (Application Services dan kontrak internal) serta strategi query reporting telah ditetapkan pada ADR-MOD-002 dan ADR-MOD-003. Seluruh Open Decisions bisnis M0 dan M1 mengacu pada satu daftar terpadu di `M1_REVIEW_REPORT.md` §5.
 
 ---
 
@@ -1118,22 +1181,51 @@ Keputusan bisnis yang masih unresolved dari M0 tetap berlaku dan tidak boleh dia
 
 ### ADR-MOD-001 — Module Boundary
 
-- **Decision:** Approved
+- **Status:** Approved (12 Desember 2026)
 - **Context:** MediCore SIMRS membutuhkan pemisahan domain yang jelas dalam Modular Monolith.
 - **Decision:** Menggunakan 10 modul utama sebagaimana didefinisikan pada dokumen ini.
 - **Consequence:** Setiap modul memiliki ownership terhadap domain dan business rules masing-masing.
 
 ### ADR-MOD-002 — Inter-Module Communication
 
-- **Decision:** Approved
+- **Status:** Approved (12 Desember 2026)
 - **Context:** MVP membutuhkan komunikasi antar-modul yang sederhana dan mudah diuji.
 - **Decision:** Menggunakan Application Services dan internal interfaces sebagai mekanisme komunikasi utama.
 - **Consequence:** Domain Events bersifat opsional. Event bus dan message broker tidak diwajibkan pada MVP.
 
 ### ADR-MOD-003 — Reporting Data Access
 
-- **Decision:** Approved
+- **Status:** Approved (12 Desember 2026)
 - **Context:** Dashboard membutuhkan informasi dari beberapa domain tanpa mengambil alih kepemilikan data.
 - **Decision:** Reporting menggunakan query melalui kontrak read/query modul pemilik.
 - **Consequence:** Tidak menggunakan database reporting terpisah pada MVP. Read model khusus dapat dipertimbangkan berdasarkan hasil pengujian performa.
+
+### ADR-MOD-004 — Doctor, Clinic, and Schedule Ownership
+
+- **Status:** Approved (keputusan user, 12 Desember 2026)
+- **Context:** Manajemen dokter, klinik/poli, dan jadwal dokter termasuk MVP, tetapi belum memiliki modul pemilik.
+- **Decision:** Dimiliki oleh Registration & Appointment; jumlah modul tetap 10.
+- **Consequence:** Modul ini mengelola master data selain transaksi. Permission pengelolaannya tetap open decision.
+
+---
+
+## 14. Document Approval
+
+| Reviewer | Status | Date | Notes |
+|---|---|---|---|
+| Product Owner | Approved | 2026-12-12 | Disetujui oleh Project Owner |
+| System Designer | Approved | 2026-12-12 | Selaras lintas dokumen M1 |
+| Technical Reviewer | Approved | 2026-12-12 | Siap sebagai acuan desain M1 |
+
+**Final Status:** Approved
+
+---
+
+## 15. Change Log
+
+| Version | Date | Changes |
+|---|---|---|
+| 0.1 | 2026-12-12 | Initial module design draft |
+| 0.2 | 2026-12-12 | Koreksi Group 1 (C-04, H-05, H-06), C-06, dan C-07 |
+| 0.3 | 2026-12-12 | Pisahkan Depends On/Consumed By (H-03), selaraskan alur check-in (H-02), tambah Nursing Notes (H-07) dan sumber tarif (H-08), perbaiki penomoran §5.5, Open Decisions (M-04, M-07), format ADR (L-04, M-05), dan persetujuan status menjadi Approved |
 

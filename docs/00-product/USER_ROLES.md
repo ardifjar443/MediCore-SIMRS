@@ -1,7 +1,7 @@
 # User Roles and Authorization (RBAC) — MediCore SIMRS v1.0
 
 ## 1. Document Information
-- **Version:** 1.0
+- **Version:** 1.1
 - **Status:** Approved
 - **Date:** 12 Desember 2026
 
@@ -31,6 +31,7 @@ Keterangan:
 | **Encounter** | - | - | Create, Read, Update | Read, Update (Assigned Encounter) | Read, Update (Assigned Active Encounter) | - | - |
 | **Diagnosis** | - | - | - | Create, Read, Update (Assigned Encounter) | - | - | - |
 | **Vital Signs** | - | - | - | Read (Assigned Encounter) | Create, Read, Update (Assigned Active Encounter) | - | - |
+| **Nursing Notes** | - | - | - | Read (Assigned Encounter) | Create, Read, Update (Assigned Active Encounter) | - | - |
 | **Prescription** | - | - | - | Create, Read, Update (Assigned Encounter) | - | Read (Dispensing Scope) | - |
 | **Medication** | - | - | - | Read (Clinical Reference) | - | Create, Read, Update | - |
 | **Billing** | - | - | - | - | - | - | Read (Assigned Billing) |
@@ -118,3 +119,9 @@ Keterangan:
 - **DISPENSED Prescription Stock Correction:** Prosedur dan otorisasi koreksi stok setelah resep diserahkan.
 - **Financial Refund SOP:** Prosedur pengembalian dana dan dokumentasi transaksi Refund.
 - **NO_SHOW Policy:** Kebijakan penanganan pasien yang tidak hadir.
+
+## 6. Change Log
+
+| Version | Date | Changes |
+|---|---|---|
+| 1.1 | 12 Desember 2026 | Perjelas hak baca Nursing Notes untuk Doctor yang ditugaskan |

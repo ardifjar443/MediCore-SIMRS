@@ -30,6 +30,14 @@ class EncounterPageController extends Controller
                 && $request->user()->can('recordVitalSigns', $encounter),
             'canRecordNursingNotes' => $encounter->status !== 'COMPLETED'
                 && $request->user()->can('recordNursingNote', $encounter),
+            'canReadPrescriptions' => $request->user()->hasRole('Doctor')
+                && $request->user()->hasPermission('prescription', 'read')
+                && $request->user()->doctorProfile()
+                    ->whereKey($encounter->doctor_id)
+                    ->where('is_active', true)
+                    ->exists(),
+            'canCreatePrescription' => $encounter->status !== 'COMPLETED'
+                && $request->user()->can('createPrescription', $encounter),
         ]);
     }
 }

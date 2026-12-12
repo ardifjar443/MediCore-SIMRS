@@ -55,4 +55,9 @@ class Encounter extends Model
     {
         return $this->hasMany(NursingNote::class);
     }
+
+    public function prescriptions(): HasMany
+    {
+        return $this->hasMany(Prescription::class);
+    }
 }

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import AppLayout from '../../Layouts/AppLayout';
 import PageHeader from '../../Components/PageHeader';
 import StatusBadge from '../../Components/StatusBadge';
+import PrescriptionPanel from '../../Components/PrescriptionPanel';
 
 const vitalFields = [
     { key: 'systolic_pressure', label: 'Tekanan sistolik', unit: 'mmHg', max: 9999.99 },
@@ -70,6 +71,8 @@ export default function EncounterShow({
     canReadNursingNotes,
     canRecordVitals,
     canRecordNursingNotes,
+    canReadPrescriptions,
+    canCreatePrescription,
 }) {
     const [encounter, setEncounter] = useState(null);
     const [vitals, setVitals] = useState({ data: [], meta: null });
@@ -234,6 +237,13 @@ export default function EncounterShow({
                                     </p>
                                 )}
                             </section>
+
+                            {(canReadPrescriptions || canCreatePrescription) && (
+                                <PrescriptionPanel
+                                    canCreate={canCreatePrescription}
+                                    encounterId={encounterId}
+                                />
+                            )}
 
                             {canRecordVitals && <section className="mt-6 border border-slate-200 bg-white p-4 sm:p-6">
                                     <h2 className="text-base font-semibold text-slate-900">Tanda vital</h2>

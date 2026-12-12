@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Medication;
+use App\Models\Prescription;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -39,5 +40,14 @@ class PharmacyPageController extends Controller
         $this->authorize('viewInventory', Medication::class);
 
         return Inertia::render('Inventory/Index');
+    }
+
+    public function prescriptions(Request $request): Response
+    {
+        $this->authorize('viewAny', Prescription::class);
+
+        return Inertia::render('Prescriptions/Index', [
+            'isPharmacist' => $request->user()->hasRole('Pharmacist'),
+        ]);
     }
 }

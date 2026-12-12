@@ -6,6 +6,7 @@ use App\Models\Appointment;
 use App\Models\Encounter;
 use App\Models\Medication;
 use App\Models\Patient;
+use App\Models\Prescription;
 use App\Models\Queue;
 use App\Models\Registration;
 use App\Models\User;
@@ -53,6 +54,9 @@ class HandleInertiaRequests extends Middleware
         }
         if ($user?->can('viewInventory', Medication::class)) {
             $items[] = ['label' => 'Inventaris', 'href' => '/inventory'];
+        }
+        if ($user?->can('viewAny', Prescription::class)) {
+            $items[] = ['label' => 'Resep', 'href' => '/prescriptions'];
         }
 
         return $items;

@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AppointmentController;
 use App\Http\Controllers\Api\EncounterController;
 use App\Http\Controllers\Api\MedicationController;
 use App\Http\Controllers\Api\PatientController;
+use App\Http\Controllers\Api\PrescriptionController;
 use App\Http\Controllers\Api\QueueController;
 use App\Http\Controllers\Api\RegistrationController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
@@ -45,6 +46,7 @@ Route::middleware(['auth', 'account.active'])->group(function () {
     Route::get('/medications/create', [PharmacyPageController::class, 'createMedication'])->name('medications.create');
     Route::get('/medications/{medication}/edit', [PharmacyPageController::class, 'editMedication'])->name('medications.edit');
     Route::get('/inventory', [PharmacyPageController::class, 'inventory'])->name('inventory.index');
+    Route::get('/prescriptions', [PharmacyPageController::class, 'prescriptions'])->name('prescriptions.index');
 
     Route::prefix('api/v1')->group(function () {
         Route::get('/encounters', [EncounterController::class, 'index']);
@@ -60,6 +62,13 @@ Route::middleware(['auth', 'account.active'])->group(function () {
         Route::get('/inventory/stocks', [MedicationController::class, 'stocks']);
         Route::post('/inventory/stock-in', [MedicationController::class, 'stockIn']);
         Route::get('/inventory/stock-movements', [MedicationController::class, 'stockMovements']);
+        Route::get('/prescriptions', [PrescriptionController::class, 'index']);
+        Route::post('/encounters/{encounter}/prescriptions', [PrescriptionController::class, 'store']);
+        Route::get('/prescriptions/{prescription}', [PrescriptionController::class, 'show']);
+        Route::patch('/prescriptions/{prescription}', [PrescriptionController::class, 'update']);
+        Route::post('/prescriptions/{prescription}/finalize', [PrescriptionController::class, 'finalize']);
+        Route::post('/prescriptions/{prescription}/cancel', [PrescriptionController::class, 'cancel']);
+        Route::post('/prescriptions/{prescription}/dispense', [PrescriptionController::class, 'dispense']);
         Route::get('/appointments', [AppointmentController::class, 'index']);
         Route::post('/appointments', [AppointmentController::class, 'store']);
         Route::get('/appointments/{appointment}', [AppointmentController::class, 'show']);

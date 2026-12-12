@@ -347,7 +347,7 @@ Setiap endpoint GET yang mengembalikan isi RME (detail dan riwayat encounter kli
 | GET | `/inventory/stocks` | Daftar stok (termasuk `minimum_stock` dan indikator stok rendah) |
 | POST | `/inventory/stock-in` | Mencatat penerimaan/penambahan stok obat (`STOCK_IN`, Pharmacist) |
 | GET | `/inventory/stock-movements` | Riwayat pergerakan stok |
-| GET | `/prescriptions` | Daftar resep |
+| GET | `/prescriptions` | Daftar resep yang dapat diakses (opsional filter `encounter_id`, `status`, `page`, `per_page`) |
 | POST | `/encounters/{id}/prescriptions` | Membuat resep |
 | GET | `/prescriptions/{id}` | Detail resep |
 | PATCH | `/prescriptions/{id}` | Memperbarui resep draft |
@@ -360,6 +360,11 @@ Aturan:
 - Resep DISPENSED tidak dapat dihapus.
 - Proses dispensing harus menjaga konsistensi antara status resep dan transaksi stok serta menolak jika stok tidak mencukupi (HTTP 409 / 422).
 - `POST /inventory/stock-in` hanya menambah stok baru (`STOCK_IN`) dan mencatat histori di `stock_movements`; koreksi stok setelah `DISPENSED` masih menunggu keputusan bisnis M0.
+- Dokter hanya dapat membuat dan mengubah resep pada Encounter aktif yang ditugaskan kepadanya; resep hanya dapat diubah saat `DRAFT`.
+- Pembuatan resep menerima `notes` opsional dan `items` wajib (1–100 item); setiap item berisi `medication_id`, `quantity` positif maksimal dua angka desimal, serta instruksi, frekuensi, durasi, dan catatan opsional.
+- Pembuatan menghasilkan `DRAFT`; finalisasi merupakan aksi terpisah dan hanya diizinkan jika resep memiliki item obat aktif.
+- Pharmacist hanya dapat membaca resep `FINALIZED` atau `DISPENSED` yang relevan untuk dispensing. Dispensing mengunci saldo per obat, mencatat `DISPENSE`, mengurangi stok, dan mengubah status resep dalam satu transaksi; kekurangan stok menggagalkan seluruh transaksi dengan HTTP 409.
+- Pembatalan `FINALIZED` dilakukan oleh dokter pembuat resep dan wajib menyertakan `reason`; resep serta item dipertahankan dengan status `CANCELLED`.
 
 ### 8.7 Billing & Payment
 

@@ -7,11 +7,13 @@ use App\Models\User;
 use App\Models\Appointment;
 use App\Models\Encounter;
 use App\Models\Medication;
+use App\Models\Prescription;
 use App\Models\Queue;
 use App\Models\Registration;
 use App\Policies\AppointmentPolicy;
 use App\Policies\EncounterPolicy;
 use App\Policies\MedicationPolicy;
+use App\Policies\PrescriptionPolicy;
 use App\Policies\PatientPolicy;
 use App\Policies\QueuePolicy;
 use App\Policies\RegistrationPolicy;
@@ -41,5 +43,6 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Queue::class, QueuePolicy::class);
         Gate::policy(Encounter::class, EncounterPolicy::class);
         Gate::policy(Medication::class, MedicationPolicy::class);
+        Gate::policy(Prescription::class, PrescriptionPolicy::class);
     }
 }

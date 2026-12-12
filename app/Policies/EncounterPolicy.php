@@ -49,6 +49,13 @@ class EncounterPolicy
             && $encounter->nurse_id === $user->id;
     }
 
+    public function createPrescription(User $user, Encounter $encounter): bool
+    {
+        return $user->hasRole('Doctor')
+            && $user->hasPermission('prescription', 'create')
+            && $this->assignedDoctor($user, $encounter);
+    }
+
     private function assignedDoctor(User $user, Encounter $encounter): bool
     {
         return $user->hasRole('Doctor')
